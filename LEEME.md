@@ -16,7 +16,7 @@ Aplicación web para generar clips con Happy Wan mediante la API de Higgsfield.
 3. En Vercel > Settings > Environment Variables configura:
    - `HF_API_KEY_ID`
    - `HF_API_KEY_SECRET`
-   - `APP_PASSWORD` (contraseña larga y única)
+
    - `BLOB_READ_WRITE_TOKEN` (se añade al conectar Blob con el proyecto)
 4. Vuelve a desplegar el proyecto.
 
@@ -34,3 +34,6 @@ Instala las dependencias con `npm install` si trabajas localmente.
 - Los vídeos se guardan en el historial local del navegador; descarga los resultados que quieras conservar.
 - No compartas claves API ni la contraseña de la aplicación.
 - No se ha ejecutado una generación real de prueba porque requiere las credenciales de tu cuenta.
+
+
+Nota de seguridad: esta versión no pide APP_PASSWORD. Las rutas de generación y subida quedan accesibles públicamente; cualquier persona que encuentre la dirección de la web podría consumir el saldo de la API o subir archivos. Mantén las claves de Higgsfield y el token de Blob únicamente en las variables de entorno de Vercel.
