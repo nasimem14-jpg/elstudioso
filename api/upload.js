@@ -31,7 +31,7 @@ export default async function handler(req, res) {
             if (tooLarge) throw new Error("La imagen supera el límite de 10 MB.");
             const safe = (info.filename || "referencia").replace(/[^a-zA-Z0-9._-]/g, "_");
             const blob = await put(`referencias/${Date.now()}-${safe}`, Buffer.concat(chunks), {
-              access: "public", token, contentType: info.mimeType, addRandomSuffix: true
+              access: "private", token, contentType: info.mimeType, addRandomSuffix: true
             });
             resolve(blob);
           } catch (error) { reject(error); }
