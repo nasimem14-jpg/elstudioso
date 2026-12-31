@@ -118,18 +118,17 @@ $("model").addEventListener("change", () => {
 
 async function uploadImage(file, index, total) {
   say(`Subiendo foto ${index+1} de ${total}: ${file.name}`);
-  let upload;
-  try {
-    ({ upload } = await import("https://esm.sh/@vercel/blob/client@2"));
-  } catch (error) {
-    throw new Error("No se pudo cargar el módulo de subida de fotos. Comprueba la conexión e inténtalo de nuevo.");
-  }
-  const blob = await upload(`referencias/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g,"_")}`, file, {
-    access: "public",
-    handleUploadUrl: "/api/upload",
-    clientPayload: JSON.stringify({ password: $("pass").value })
+  const form = new FormData();
+  form.append("file", file, file.name);
+  const response = await fetch("/api/upload", {
+    method: "POST",
+    headers: { "x-app-password": $("pass").value },
+    body: form
   });
-  return blob.url;
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `No se pudo subir la foto (${response.status}).`);
+  if (!data.url) throw new Error("El servidor no devolvió la dirección de la foto.");
+  return data.url;
 }
 
 function show(url) {
