@@ -17,7 +17,7 @@ label{display:block;margin:14px 6px 5px;color:var(--mute);font-size:.92rem}input
 input[type=range]{padding:0;background:none;border:0;box-shadow:none;accent-color:#bdbdbd}input[type=file]{padding:10px}
 button{margin-top:16px;border-radius:99px;font-weight:700;cursor:pointer;transition:transform .1s ease-out}button:active{transform:scale(.98)}button:disabled{opacity:.5;cursor:wait}#go{background:linear-gradient(180deg,#e5e5e5,#bdbdbd);color:#171717}
 #stage{display:flex;align-items:center;justify-content:center;text-align:center;width:100%;min-height:220px;max-height:70vh;aspect-ratio:16/9;margin:auto;padding:12px;border-radius:20px;overflow:hidden;background:rgba(15,15,15,.78);color:var(--mute)}video{width:100%;height:100%;max-height:65vh;object-fit:contain}
-#download{display:block;text-align:center;margin-top:12px;color:#e0e0e0}.note{font-size:.82rem;color:var(--mute);margin:8px 4px 0}.status{min-height:1.5em;color:var(--mute);font-size:.9rem;margin:10px 4px}
+#download{display:block;text-align:center;margin-top:12px;color:#e0e0e0}.note{font-size:.82rem;color:var(--mute);margin:8px 4px 0}.status{min-height:1.5em;color:var(--mute);font-size:.9rem;margin:10px 4px}.busy{display:flex;align-items:center;gap:10px;margin:12px 4px;color:#e5e5e5;font-size:.9rem}.busy[hidden]{display:none!important}.spinner{width:18px;height:18px;flex:0 0 18px;border:2px solid #777;border-top-color:#f2f2f2;border-radius:50%;animation:spin .8s linear infinite}.progress{height:5px;flex:1;overflow:hidden;border-radius:99px;background:#444}.progress:after{content:"";display:block;width:38%;height:100%;border-radius:99px;background:#eee;animation:travel 1.3s ease-in-out infinite alternate}@keyframes spin{to{transform:rotate(360deg)}}@keyframes travel{from{transform:translateX(-10%)}to{transform:translateX(180%)}}@media(prefers-reduced-motion:reduce){.spinner,.progress:after{animation:none}}
 #list button{font-weight:400;text-align:left;margin-top:8px;white-space:normal}.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:8px;margin-top:10px}.thumb{position:relative}.thumb img{width:100%;height:88px;object-fit:cover;border-radius:12px;border:1px solid var(--edge)}.thumb button{position:absolute;top:3px;right:3px;width:25px;height:25px;padding:0;margin:0;border-radius:50%;background:#303030}
 .check{display:flex;align-items:center;gap:10px;margin:14px 4px 0;color:var(--mute)}.check input{width:auto}
 @media (prefers-reduced-transparency:reduce){section{background:#292929;backdrop-filter:none;-webkit-backdrop-filter:none}}@media (prefers-reduced-motion:reduce){button{transition:none}}
@@ -70,6 +70,7 @@ button{margin-top:16px;border-radius:99px;font-weight:700;cursor:pointer;transit
 <button id="go" type="button">Generar vídeo</button>
 <p class="note">Las fotos se guardan en Vercel Blob con enlaces públicos para que Higgsfield pueda descargarlas. No subas imágenes privadas ni datos personales.</p>
 <div id="status" class="status" role="status" aria-live="polite"></div>
+  <div id="busy" class="busy" hidden role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="busyText">Preparando el vídeo…</span><span class="progress" aria-hidden="true"></span></div>
 </section>
 <section>
 <div id="stage" aria-live="polite">Aquí aparecerá tu vídeo cuando termine.</div>
@@ -79,12 +80,12 @@ button{margin-top:16px;border-radius:99px;font-weight:700;cursor:pointer;transit
 </div></main>
 
 <script type="module">
-import { upload } from "https://esm.sh/@vercel/blob/client@2";
 const $ = id => document.getElementById(id);
 let items = [], referenceFiles = [], referenceUrls = [];
 try { items = JSON.parse(localStorage.getItem("videos") || "[]"); if (!Array.isArray(items)) items = []; } catch {}
 const save = () => { try { localStorage.setItem("videos", JSON.stringify(items.slice(0,30))); } catch {} };
 const say = message => { $("status").textContent = message; };
+const busy = (visible, message="Generando vídeo…") => { $("busy").hidden = !visible; $("busyText").textContent = message; };
 const stageMessage = message => { $("stage").replaceChildren(document.createTextNode(message)); $("download").hidden = true; };
 
 async function api(url, options = {}) {
@@ -117,6 +118,12 @@ $("model").addEventListener("change", () => {
 
 async function uploadImage(file, index, total) {
   say(`Subiendo foto ${index+1} de ${total}: ${file.name}`);
+  let upload;
+  try {
+    ({ upload } = await import("https://esm.sh/@vercel/blob/client@2"));
+  } catch (error) {
+    throw new Error("No se pudo cargar el módulo de subida de fotos. Comprueba la conexión e inténtalo de nuevo.");
+  }
   const blob = await upload(`referencias/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g,"_")}`, file, {
     access: "public",
     handleUploadUrl: "/api/upload",
@@ -132,7 +139,7 @@ function show(url) {
 
 async function watch(item) {
   if (!item.id) { say("No se recibió el identificador de esta generación."); return; }
-  $("go").disabled = true; const started = Date.now(); let failures = 0;
+  $("go").disabled = true; busy(true, "Generando vídeo…"); const started = Date.now(); let failures = 0;
   try {
     while (Date.now() - started < 20*60*1000) {
       try {
@@ -153,7 +160,7 @@ async function watch(item) {
     }
     if (Date.now()-started >= 20*60*1000) say("La generación sigue tardando. Pulsa su elemento del historial para consultar el estado.");
   } catch(error) { say(error.message); }
-  finally { $("go").disabled = false; render(); }
+  finally { busy(false); $("go").disabled = false; render(); }
 }
 
 function render() {
@@ -170,7 +177,9 @@ $("go").addEventListener("click", async () => {
   const model = $("model").value, prompt = $("prompt").value.trim();
   if (!$("pass").value) { say("Escribe la contraseña de acceso."); return; }
   if (!prompt) { say("Escribe una descripción para el vídeo."); $("prompt").focus(); return; }
-  $("go").disabled = true; stageMessage("Preparando las referencias…");
+  $("go").disabled = true;
+  busy(true, "Preparando la solicitud…");
+  say("Comprobando los datos…");
   try {
     let payload = {
       model, prompt, duration:Number($("dur").value), resolution:$("resolution").value,
@@ -189,12 +198,19 @@ $("go").addEventListener("click", async () => {
       }
       payload.image_urls = referenceUrls;
     }
+    busy(true, "Solicitud enviada. Esperando a que se genere el vídeo…");
     say("Enviando la solicitud a Higgsfield…");
+    stageMessage("Solicitud enviada. Esperando la generación…");
     const data = await api("/api/video", { method:"POST", body:JSON.stringify(payload) });
     if (!data.request_id) throw new Error("Higgsfield no devolvió request_id. Respuesta: "+JSON.stringify(data).slice(0,250));
     const item = { id:data.request_id, prompt, status:data.status || "queued" };
     items.unshift(item); items = items.slice(0,30); save(); render(); await watch(item);
-  } catch(error) { say(error.message); $("go").disabled = false; }
+  } catch(error) {
+    say("Error: " + (error && error.message ? error.message : "No se pudo iniciar la generación."));
+    stageMessage("No se pudo iniciar el vídeo. Revisa el mensaje de error.");
+    busy(false);
+    $("go").disabled = false;
+  }
 });
 
 render();
