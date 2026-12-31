@@ -13,15 +13,21 @@ function jsonError(res, status, message) {
 }
 
 export default async function handler(req, res) {
-  const { HF_API_KEY_ID: id, HF_API_KEY_SECRET: secret } = process.env;
+  const fullApiKey = process.env.HF_API_KEY;
+const { HF_API_KEY_ID: id, HF_API_KEY_SECRET: secret } = process.env;
 
-  if (!id || !secret) return jsonError(res, 500, "Faltan las claves de API de Higgsfield en Vercel.");
+if (!fullApiKey && (!id || !secret)) {
+  return jsonError(res, 500, "Falta HF_API_KEY (o las claves antiguas) en Vercel.");
+}
   if (req.method !== "POST" && req.method !== "GET") {
     res.setHeader("Allow", "GET, POST");
     return jsonError(res, 405, "Método no permitido.");
   }
 
-  const headers = { Authorization: `Key ${id}:${secret}`, "Content-Type": "application/json" };
+const headers = {
+  Authorization: fullApiKey ? `Key ${fullApiKey}` : `Key ${id}:${secret}`,
+  "Content-Type": "application/json",
+}; 
 
   try {
     let upstream;
