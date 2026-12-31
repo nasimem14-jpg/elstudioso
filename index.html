@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>El estudio de elstudioso</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--text:#f7f9ff;--mute:#cdd6f4;--glass:rgba(255,255,255,.09);--edge:rgba(255,255,255,.22)}
+*{box-sizing:border-box}[hidden]{display:none}
+body{margin:0;min-height:100vh;color:var(--text);font:16px/1.5 -apple-system,'Bricolage Grotesque',sans-serif;background:#0b1030;isolation:isolate}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:radial-gradient(circle at 12% 18%,#ff5fa2 0,transparent 34%),radial-gradient(circle at 88% 12%,#35d6e8 0,transparent 32%),radial-gradient(circle at 72% 88%,#8b5cf6 0,transparent 42%),radial-gradient(circle at 15% 90%,#ff9f45 0,transparent 30%),#0b1030}
+main{max-width:1040px;margin:auto;padding:32px 20px}
+h1{font:700 clamp(2rem,5vw,3.2rem)/1.05 'Bricolage Grotesque',sans-serif;letter-spacing:-.02em;margin:0 0 24px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:20px;align-items:start}
+section{padding:22px;border-radius:32px;background:linear-gradient(140deg,rgba(255,255,255,.16),rgba(255,255,255,.04) 45%,rgba(255,255,255,.09)),rgba(10,14,40,.28);border:1px solid var(--edge);-webkit-backdrop-filter:blur(28px) saturate(180%);backdrop-filter:blur(28px) saturate(180%);box-shadow:inset 0 1px 1px rgba(255,255,255,.55),inset 0 -1px 1px rgba(255,255,255,.18),0 24px 60px rgba(0,0,0,.35)}
+label{display:block;margin:14px 6px 5px;color:var(--mute);font-size:.92rem}label:first-child{margin-top:0}
+input,select,textarea,button{width:100%;font:inherit;color:inherit;background:var(--glass);border:1px solid var(--edge);border-radius:18px;padding:11px 16px;box-shadow:inset 0 1px 1px rgba(255,255,255,.25)}
+option{background:#1b2150}::placeholder{color:#aab4da}
+input[type=range]{padding:0;background:none;border:0;box-shadow:none;accent-color:#fff}
+button{margin-top:18px;border-radius:99px;font-weight:700;cursor:pointer;transition:transform .1s ease-out}
+button:active{transform:scale(.97)}button:disabled{opacity:.5;cursor:wait}
+#go{background:linear-gradient(180deg,#fff,rgba(255,255,255,.78));color:#17153a}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#stage{display:flex;align-items:center;justify-content:center;text-align:center;width:100%;max-height:70vh;aspect-ratio:16/9;margin:auto;padding:12px;border-radius:22px;overflow:hidden;background:rgba(5,8,24,.55);color:var(--mute)}
+video{width:100%;height:100%;object-fit:contain}
+#list button{font-weight:400;text-align:left;margin-top:10px}
+@media (prefers-reduced-transparency:reduce){section{background:#1b2150;backdrop-filter:none;-webkit-backdrop-filter:none}}
+@media (prefers-reduced-motion:reduce){button{transition:none}}
+</style></head><body><main>
+<h1>El estudio de elstudioso</h1>
+<div class="grid">
+<section>
+<label for="pass">Contraseña de acceso</label><input id="pass" type="password">
+<label for="model">Modelo</label><select id="model">
+<option value="alibaba/happy-wan/text-to-video">Happy Wan 720p, desde texto</option>
+<option value="alibaba/happy-wan/image-to-video">Happy Wan 720p, desde imagen</option></select>
+<div id="imgBox" hidden><label for="img">URL pública de la imagen inicial</label><input id="img" type="url" placeholder="https://…"></div>
+<label for="prompt">Describe el vídeo</label><textarea id="prompt" rows="5" placeholder="Plano cinematográfico de una carretera costera al atardecer, cámara lenta"></textarea>
+<div id="ratioBox"><label for="ratio">Formato</label><select id="ratio"><option value="16:9">Horizontal 16:9</option><option value="9:16">Vertical 9:16</option><option value="1:1">Cuadrado 1:1</option></select></div>
+<label for="dur">Duración: <span id="secs">5</span> s</label><input id="dur" type="range" min="2" max="45" value="5">
+<button id="go">Generar vídeo</button>
+</section>
+<section><div id="stage" aria-live="polite">Aquí aparecerá tu vídeo</div><div id="list"></div></section>
+</div></main>
+<script>
+const $=id=>document.getElementById(id);
+let items=[];try{items=JSON.parse(localStorage.getItem('videos'))||[]}catch{}
+const save=()=>{try{localStorage.setItem('videos',JSON.stringify(items.slice(0,20)))}catch{}};
+const say=t=>$('stage').textContent=t;
+async function api(url,opt={}){
+  const r=await fetch(url,{...opt,headers:{'Content-Type':'application/json','x-app-password':$('pass').value}});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.error||'Error '+r.status);
+  return d;
+}
+function show(url){
+  const v=document.createElement('video');v.src=url;v.controls=true;v.playsInline=true;
+  $('stage').replaceChildren(v);
+}
+async function watch(item){
+  $('go').disabled=true;
+  let fails=0;
+  while(true){
+    try{
+      const d=await api('/api/video?id='+item.id);fails=0;
+      if(d.status==='completed'){item.url=d.video.url;save();show(item.url);break}
+      if(['failed','nsfw','canceled','cancelled'].includes(d.status)){say(d.status==='nsfw'?'Bloqueado por el filtro de contenido. Cambia la descripción.':'La generación falló. Vuelve a intentarlo.');break}
+      say(d.status==='queued'?'En cola…':'Generando, puede tardar unos minutos…');
+    }catch(e){
+      if(++fails>4){say(e.message+' Pulsa el vídeo en la lista para reintentar.');break}
+    }
+    await new Promise(r=>setTimeout(r,5000));
+  }
+  $('go').disabled=false;render();
+}
+function render(){
+  $('list').replaceChildren(...items.map(i=>{
+    const b=document.createElement('button');
+    b.textContent=(i.url?'▶ ':'⏳ ')+i.prompt.slice(0,60);
+    b.onclick=()=>{if(i.url)show(i.url);else if(!$('go').disabled)watch(i)};
+    return b;
+  }));
+}
+$('model').onchange=()=>{const img=$('model').value.endsWith('image-to-video');$('imgBox').hidden=!img;$('ratioBox').hidden=img};
+$('ratio').onchange=()=>$('stage').style.aspectRatio=$('ratio').value.replace(':','/');
+$('dur').oninput=()=>$('secs').textContent=$('dur').value;
+$('go').onclick=async()=>{
+  const model=$('model').value,prompt=$('prompt').value.trim();
+  if(!$('pass').value||!prompt)return say('Escribe la contraseña y la descripción.');
+  if(model.endsWith('image-to-video')&&!$('img').value)return say('Añade la URL de la imagen.');
+  $('go').disabled=true;say('Enviando…');
+  try{
+    const d=await api('/api/video',{method:'POST',body:JSON.stringify({model,prompt,duration:$('dur').value,aspect_ratio:$('ratio').value,image_url:$('img').value,key:crypto.randomUUID()})});
+    const item={id:d.request_id,prompt};items.unshift(item);save();render();watch(item);
+  }catch(e){say(e.message);$('go').disabled=false}
+};
+render();
+</script></body></html>
