@@ -22,9 +22,13 @@ button:active{transform:scale(.97)}button:disabled{opacity:.5;cursor:wait}
 :focus-visible{outline:2px solid #fff;outline-offset:2px}
 #stage{display:flex;align-items:center;justify-content:center;text-align:center;width:100%;max-height:70vh;aspect-ratio:16/9;margin:auto;padding:12px;border-radius:22px;overflow:hidden;background:rgba(15,16,18,.55);color:var(--mute)}
 video{width:100%;height:100%;object-fit:contain}
-#list button{font-weight:400;text-align:left;margin-top:10px}
+.row{display:flex;gap:6px;align-items:center;margin-top:10px}.row button,#chips button{width:auto;margin:0;font-weight:400;padding:7px 12px;font-size:.9rem}.row button:first-child{flex:1;text-align:left}.row a{color:inherit}#chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 @media (prefers-reduced-transparency:reduce){section{background:#45474c;backdrop-filter:none;-webkit-backdrop-filter:none}}
 @media (prefers-reduced-motion:reduce){button{transition:none}}
+.busy{display:flex;flex-direction:column;align-items:center;gap:12px;color:var(--text)}
+.spin{width:56px;height:56px;border-radius:50%;border:5px solid rgba(255,255,255,.18);border-top-color:#fff;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:3s}}
 </style></head><body><main>
 <h1>El estudio de elstudioso</h1>
 <div class="grid">
@@ -34,10 +38,15 @@ video{width:100%;height:100%;object-fit:contain}
 <option value="alibaba/happy-wan/text-to-video">Happy Wan 720p, desde texto</option>
 <option value="alibaba/happy-wan/reference-to-video">Happy Wan 720p, con imágenes de referencia</option>
 <option value="alibaba/happy-wan/image-to-video">Happy Wan 720p, animar una imagen</option></select>
-<div id="imgBox" hidden><label for="img">Imágenes (hasta 9). En la descripción, cítalas como @Image1, @Image2…</label><input id="img" type="file" accept="image/jpeg,image/png,image/webp" multiple><div id="thumbs"></div></div>
+<div id="imgBox" hidden><label for="img">Imágenes (hasta 50). En la descripción, cítalas como @Image1, @Image2…</label><input id="img" type="file" accept="image/jpeg,image/png,image/webp" multiple><div id="thumbs"></div></div>
+<div id="endBox" hidden><label for="end">Imagen final (opcional)</label><input id="end" type="file" accept="image/jpeg,image/png,image/webp"></div>
 <label for="prompt">Describe el vídeo</label><textarea id="prompt" rows="5" placeholder="Plano cinematográfico de una carretera costera al atardecer, cámara lenta"></textarea>
-<div id="ratioBox"><label for="ratio">Formato</label><select id="ratio"><option value="16:9">Horizontal 16:9</option><option value="9:16">Vertical 9:16</option><option value="1:1">Cuadrado 1:1</option></select></div>
+<div id="chips"></div>
+<div id="ratioBox"><label for="ratio">Formato</label><select id="ratio"><option value="16:9">Horizontal 16:9</option><option value="9:16">Vertical 9:16</option><option value="1:1">Cuadrado 1:1</option><option value="21:9">Cine 21:9</option><option value="4:3">Clásico 4:3</option><option value="3:4">Retrato 3:4</option></select></div>
 <label for="dur">Duración: <span id="secs">5</span> s</label><input id="dur" type="range" min="2" max="45" value="5">
+<label for="res">Resolución</label><select id="res"><option value="480p">480p, más barato</option><option value="720p" selected>720p</option><option value="1080p">1080p</option></select>
+<label><input type="checkbox" id="audio" checked style="width:auto"> Generar audio</label>
+<p id="cost"></p>
 <button id="go">Generar vídeo</button>
 </section>
 <section><div id="stage" aria-live="polite">Aquí aparecerá tu vídeo</div><div id="list"></div></section>
@@ -46,7 +55,20 @@ video{width:100%;height:100%;object-fit:contain}
 const $=id=>document.getElementById(id);
 let items=[];try{items=JSON.parse(localStorage.getItem('videos'))||[]}catch{}
 const save=()=>{try{localStorage.setItem('videos',JSON.stringify(items.slice(0,20)))}catch{}};
-const say=t=>$('stage').textContent=t;
+let timer,start;
+const stop=()=>{clearInterval(timer);timer=null;document.title='El estudio de elstudioso'};
+const say=t=>{stop();$('stage').textContent=t};
+function busy(text){
+  if(!timer){
+    start=start||Date.now();
+    const box=document.createElement('div');box.className='busy';
+    box.innerHTML='<div class="spin" aria-hidden="true"></div><strong role="status"></strong><span aria-hidden="true"></span>';
+    $('stage').replaceChildren(box);
+    const tick=()=>{const t=Math.floor((Date.now()-start)/1000);box.lastChild.textContent=Math.floor(t/60)+':'+String(t%60).padStart(2,'0')};
+    tick();timer=setInterval(tick,1000);
+  }
+  $('stage').querySelector('strong').textContent=text;document.title='⏳ Generando…';
+}
 async function api(url,opt={}){
   const r=await fetch(url,{...opt,headers:{'Content-Type':'application/json','x-app-password':$('pass').value}});
   const d=await r.json().catch(()=>({}));
@@ -54,18 +76,20 @@ async function api(url,opt={}){
   return d;
 }
 function show(url){
+  stop();
   const v=document.createElement('video');v.src=url;v.controls=true;v.playsInline=true;
   $('stage').replaceChildren(v);
 }
 async function watch(item){
   $('go').disabled=true;
+  stop();start=item.t||Date.now();busy('Comprobando el estado…');
   let fails=0;
   while(true){
     try{
       const d=await api('/api/video?id='+item.id);fails=0;
       if(d.status==='completed'){item.url=d.video.url;save();show(item.url);break}
       if(['failed','nsfw','canceled','cancelled'].includes(d.status)){say(d.status==='nsfw'?'Bloqueado por el filtro de contenido. Cambia la descripción.':'La generación falló. Vuelve a intentarlo.');break}
-      say(d.status==='queued'?'En cola…':'Generando, puede tardar unos minutos…');
+      busy(d.status==='queued'?'En cola…':'Generando, puede tardar unos minutos…');
     }catch(e){
       if(++fails>4){say(e.message+' Pulsa el vídeo en la lista para reintentar.');break}
     }
@@ -74,15 +98,22 @@ async function watch(item){
   $('go').disabled=false;render();
 }
 function render(){
+  const btn=(text,fn)=>{const b=document.createElement('button');b.textContent=text;b.onclick=fn;return b};
   $('list').replaceChildren(...items.map(i=>{
-    const b=document.createElement('button');
-    b.textContent=(i.url?'▶ ':'⏳ ')+i.prompt.slice(0,60);
-    b.onclick=()=>{if(i.url)show(i.url);else if(!$('go').disabled)watch(i)};
-    return b;
+    const row=document.createElement('div');row.className='row';
+    row.append(btn((i.url?'▶ ':'⏳ ')+i.prompt.slice(0,50),()=>{if(i.url)show(i.url);else if(!$('go').disabled)watch(i)}),
+      btn('Reutilizar',()=>{$('prompt').value=i.prompt;if(i.model){$('model').value=i.model;$('res').value=i.res;$('ratio').value=i.ratio;$('dur').value=i.dur;$('model').onchange();$('ratio').onchange();$('dur').oninput()}}));
+    if(i.url){const a=document.createElement('a');a.href=i.url;a.target='_blank';a.rel='noopener';a.textContent='Abrir';row.append(a)}
+    row.append(btn('Borrar',()=>{items=items.filter(x=>x!==i);save();render()}));
+    return row;
   }));
 }
-$('model').onchange=()=>{const m=$('model').value;$('imgBox').hidden=m.endsWith('text-to-video');$('ratioBox').hidden=m.endsWith('image-to-video')};
-$('img').onchange=()=>$('thumbs').replaceChildren(...[...$('img').files].slice(0,9).map((f,i)=>{const t=new Image();t.src=URL.createObjectURL(f);t.alt=t.title='@Image'+(i+1);return t}));
+$('model').onchange=()=>{const m=$('model').value;$('imgBox').hidden=m.endsWith('text-to-video');$('ratioBox').hidden=m.endsWith('image-to-video');$('endBox').hidden=!m.endsWith('image-to-video')};
+const RATE={'480p':.05,'720p':.1,'1080p':.2};
+const cost=()=>$('cost').textContent=`Coste orientativo: ${($('dur').value*RATE[$('res').value]).toFixed(2)} USD`;
+$('res').onchange=cost;
+$('chips').replaceChildren(...['cinematográfico','cámara lenta','plano aéreo','estilo anime','luz de atardecer','primer plano'].map(t=>{const b=document.createElement('button');b.type='button';b.textContent='+ '+t;b.onclick=()=>{const p=$('prompt');p.value=p.value.trim()?p.value.trim()+', '+t:t};return b}));
+$('img').onchange=()=>$('thumbs').replaceChildren(...[...$('img').files].slice(0,50).map((f,i)=>{const t=new Image();t.src=URL.createObjectURL(f);t.alt=t.title='@Image'+(i+1);return t}));
 async function upload(file){
   const bmp=await createImageBitmap(file),k=Math.min(1,2048/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');
   c.width=bmp.width*k;c.height=bmp.height*k;
@@ -90,20 +121,22 @@ async function upload(file){
   return (await api('/api/upload',{method:'POST',body:JSON.stringify({data:c.toDataURL('image/jpeg',.9).split(',')[1]})})).url;
 }
 $('ratio').onchange=()=>$('stage').style.aspectRatio=$('ratio').value.replace(':','/');
-$('dur').oninput=()=>$('secs').textContent=$('dur').value;
+$('dur').oninput=()=>{$('secs').textContent=$('dur').value;cost()};
 $('go').onclick=async()=>{
   const model=$('model').value,prompt=$('prompt').value.trim();
   if(!$('pass').value||!prompt)return say('Escribe la contraseña y la descripción.');
-  const files=model.endsWith('text-to-video')?[]:[...$('img').files].slice(0,model.endsWith('image-to-video')?1:9);
+  const files=model.endsWith('text-to-video')?[]:[...$('img').files].slice(0,model.endsWith('image-to-video')?1:50);
   if(!model.endsWith('text-to-video')&&!files.length)return say('Sube al menos una imagen.');
-  $('go').disabled=true;say('Enviando…');
+  $('go').disabled=true;stop();start=Date.now();busy('Enviando…');
   try{
+    const end=model.endsWith('image-to-video')&&$('end').files[0];
+    const end_image_url=end?await upload(end):undefined;
     const image_urls=[];
-    for(const f of files){say(`Subiendo imagen ${image_urls.length+1} de ${files.length}…`);image_urls.push(await upload(f))}
-    say('Enviando…');
-    const d=await api('/api/video',{method:'POST',body:JSON.stringify({model,prompt,duration:$('dur').value,aspect_ratio:$('ratio').value,image_urls,key:crypto.randomUUID()})});
-    const item={id:d.request_id,prompt};items.unshift(item);save();render();watch(item);
+    for(const f of files){busy(`Subiendo imagen ${image_urls.length+1} de ${files.length}…`);image_urls.push(await upload(f))}
+    busy('Enviando…');
+    const d=await api('/api/video',{method:'POST',body:JSON.stringify({model,prompt,duration:$('dur').value,aspect_ratio:$('ratio').value,image_urls,end_image_url,resolution:$('res').value,generate_audio:$('audio').checked,key:crypto.randomUUID()})});
+    const item={id:d.request_id,t:start,prompt,model,res:$('res').value,ratio:$('ratio').value,dur:$('dur').value};items.unshift(item);save();render();watch(item);
   }catch(e){say(e.message);$('go').disabled=false}
 };
-render();
+render();cost();
 </script></body></html>
