@@ -38,7 +38,7 @@ video{width:100%;height:100%;object-fit:contain}
 <option value="alibaba/happy-wan/text-to-video">Happy Wan 720p, desde texto</option>
 <option value="alibaba/happy-wan/reference-to-video">Happy Wan 720p, con imágenes de referencia</option>
 <option value="alibaba/happy-wan/image-to-video">Happy Wan 720p, animar una imagen</option></select>
-<div id="imgBox" hidden><label for="img">Imágenes (hasta 50). En la descripción, cítalas como @Image1, @Image2…</label><input id="img" type="file" accept="image/jpeg,image/png,image/webp" multiple><div id="thumbs"></div></div>
+<div id="imgBox"><label for="img">Imágenes (hasta 50). En la descripción, cítalas como @Image1, @Image2…</label><input id="img" type="file" accept="image/jpeg,image/png,image/webp" multiple><div id="thumbs"></div></div>
 <div id="endBox" hidden><label for="end">Imagen final (opcional)</label><input id="end" type="file" accept="image/jpeg,image/png,image/webp"></div>
 <label for="prompt">Describe el vídeo</label><textarea id="prompt" rows="5" placeholder="Plano cinematográfico de una carretera costera al atardecer, cámara lenta"></textarea>
 <div id="chips"></div>
@@ -108,14 +108,14 @@ function render(){
     return row;
   }));
 }
-$('model').onchange=()=>{const m=$('model').value;$('imgBox').hidden=m.endsWith('text-to-video');$('ratioBox').hidden=m.endsWith('image-to-video');$('endBox').hidden=!m.endsWith('image-to-video')};
+$('model').onchange=()=>{const m=$('model').value;$('ratioBox').hidden=m.endsWith('image-to-video');$('endBox').hidden=!m.endsWith('image-to-video')};
 const RATE={'480p':.05,'720p':.1,'1080p':.2};
 const cost=()=>$('cost').textContent=`Coste orientativo: ${($('dur').value*RATE[$('res').value]).toFixed(2)} USD`;
 $('res').onchange=cost;
 $('chips').replaceChildren(...['cinematográfico','cámara lenta','plano aéreo','estilo anime','luz de atardecer','primer plano'].map(t=>{const b=document.createElement('button');b.type='button';b.textContent='+ '+t;b.onclick=()=>{const p=$('prompt');p.value=p.value.trim()?p.value.trim()+', '+t:t};return b}));
-$('img').onchange=()=>$('thumbs').replaceChildren(...[...$('img').files].slice(0,50).map((f,i)=>{const t=new Image();t.src=URL.createObjectURL(f);t.alt=t.title='@Image'+(i+1);return t}));
+$('img').onchange=()=>{if($('img').files.length&&$('model').value.endsWith('text-to-video')){$('model').value='alibaba/happy-wan/reference-to-video';$('model').onchange()}$('thumbs').replaceChildren(...[...$('img').files].slice(0,50).map((f,i)=>{const t=new Image();t.src=URL.createObjectURL(f);t.alt=t.title='@Image'+(i+1);return t}))};
 async function upload(file){
-  const bmp=await createImageBitmap(file),k=Math.min(1,2048/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');
+  const bmp=await createImageBitmap(file).catch(()=>{throw new Error(`No se puede leer ${file.name}. Usa JPG, PNG o WebP.`)}),k=Math.min(1,2048/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');
   c.width=bmp.width*k;c.height=bmp.height*k;
   const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(bmp,0,0,c.width,c.height);
   return (await api('/api/upload',{method:'POST',body:JSON.stringify({data:c.toDataURL('image/jpeg',.9).split(',')[1]})})).url;
